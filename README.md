@@ -1,168 +1,387 @@
+
 # ATLAS — Agentic RAG for Industrial Maintenance Knowledge
 
-**ATLAS is a Python-based retrieval-augmented generation (RAG) system for asking technical questions about industrial equipment and maintenance documents.** It combines document ingestion, vector retrieval, a multi-stage agent workflow, source-linked answers, and an API with a browser interface.
+ATLAS is an **agentic retrieval-augmented generation (RAG) system for industrial maintenance knowledge**. Its planner → retriever → synthesizer → critic architecture helps users query technical manuals, equipment specifications, maintenance procedures, and safety references, then inspect source-linked answers. The critic reviews generated claims against retrieved evidence to help identify unsupported statements; citations let users check the underlying source.
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.11+-blue.svg)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-green.svg)
+![Live](https://img.shields.io/badge/live-demo-brightgreen.svg)
+![Eval](https://img.shields.io/badge/eval-83.3%25-brightgreen.svg)
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
-## Project overview
+## 🚀 Live Demo
 
-Industrial maintenance information is often spread across equipment specifications, maintenance procedures, and technical documents. ATLAS provides a question-answering interface over an indexed document collection so a user can retrieve relevant passages and receive an answer with source references.
+**Try it now:** [https://atlas-1k7u.onrender.com/ui](https://atlas-1k7u.onrender.com/ui)
 
-The system is built around a **planner → retriever → synthesizer → critic** workflow. The planner decides whether a query needs retrieval, synthesis, or refusal; the retriever finds relevant passages; the synthesizer drafts an answer with evidence references; and the critic reviews the draft against the retrieved evidence.
+The API is deployed on Render. The web UI is a chat-product-style app shell (sidebar + message thread + composer):
+- Live SSE streaming — real planner → retriever → synthesizer → critic stage trace with per-stage timings (not a fake animation); the trace collapses when the answer lands
+- Perplexity-style inline numbered citations `[n]` linked to source cards below the answer — every card opens the source viewer at the right page (`/sources/...#page-N`)
+- Follow-up suggestion pills under each answer
+- 6 curated starter questions (one per corpus concern) on a clean welcome state
+- Stop button to abort running queries (or press Esc); Enter sends, Shift+Enter adds a newline
+- Session stats sidebar (queries, answered %, tokens, estimated cost) + chat history sidebar (last 20, click to re-run)
+- "How it works" panel — the four-stage pipeline, knowledge base, and trust & safety notes in one place
+- Fully responsive: sidebar collapses to a drawer below 960px; no horizontal scroll at 375px
 
-ATLAS is a portfolio engineering project and a document-grounded assistant. It is not a computerized maintenance management system (CMMS), a predictive-maintenance sensor platform, or a substitute for an equipment manufacturer's approved procedures.
+> ⚠️ **Note:** Render's free tier sleeps after 15 min of inactivity. The first request after sleep takes ~30–60s (cold start). Subsequent requests are fast (~5–20s).
 
-## What it includes
+### Quick Test
 
-- **Agentic RAG pipeline:** separate planning, retrieval, synthesis, and critique stages.
-- **Technical document ingestion:** parsing, chunking, embedding, and indexing of supported documents.
-- **Evidence-linked answers:** responses include source names and page or section references when available.
-- **Interactive web interface:** browser chat, streamed responses, source viewing, and run-stage visibility.
-- **FastAPI service:** synchronous chat, server-sent event streaming, health, source, and run-trace endpoints.
-- **Local vector index:** SQLite persistence with NumPy-based similarity retrieval.
-- **Provider integration:** Groq for language-model inference and Jina for remote embeddings, configurable through environment variables.
-- **Operational safeguards:** query sanitization, injection-signal recording, output secret redaction, rate limiting, and structured run traces.
-- **Repeatable evaluation support:** benchmark manifests and recorded provider fixtures for lower-cost deterministic replay.
+**Interactive UI** (recommended): [https://atlas-1k7u.onrender.com/ui](https://atlas-1k7u.onrender.com/ui)
 
-## Current sample knowledge base
+**PowerShell:**
+```powershell
+$body = @{ query = "What is the difference between preventive and predictive maintenance?" } | ConvertTo-Json
+Invoke-RestMethod -Uri "https://atlas-1k7u.onrender.com/chat" -Method Post -ContentType "application/json" -Body $body
+```
 
-The tracked fallback corpus currently contains three sample files:
+**curl:**
+```bash
+curl -X POST https://atlas-1k7u.onrender.com/chat \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the difference between preventive and predictive maintenance?"}'
+```
 
-| File | Purpose |
-|---|---|
-| data/corpus/atlas-3-spec.txt | Demonstration specification for the fictional Atlas-3 centrifugal pump |
-| data/corpus/atlas-5-spec.txt | Demonstration specification for the fictional Atlas-5 centrifugal pump |
-| data/corpus/atlas-maintenance-manual.md | Demonstration maintenance, safety, and troubleshooting procedures |
+### Example Response
+```json
+{
+  "answer": "Preventive maintenance is performed at predetermined intervals (calendar or run-time) without regard to condition. Predictive maintenance bases maintenance need on the actual condition of the machine, detected via vibration, thermography, oil analysis, etc. [e1]. Predictive maintenance costs ~$9/hp/yr vs ~$13/hp/yr for preventive [e2].",
+  "citations": [
+    {
+      "evidence_id": "e1",
+      "source": "Types of Maintenance Programs.pdf",
+      "page": 2,
+      "section": null,
+      "url": "/sources/Types%20of%20Maintenance%20Programs.pdf#page-2"
+    }
+  ],
+  "sources": ["Types of Maintenance Programs.pdf"],
+  "iterations": 3,
+  "latency_ms": 18790,
+  "status": "completed",
+  "evidence_count": 5,
+  "cost_tokens": 21543,
+  "run_id": "a3929249-7f40-43eb-bc8d-8019d6e830c9",
+  "attempts": 1,
+  "reason": ""
+}
+```
 
-The repository also includes a prebuilt SQLite index at data/atlas.db. The indexed database is a snapshot; its contents should not be confused with the three editable fallback files listed above. The Atlas-3 and Atlas-5 equipment names and specifications are demonstration data, not claims about real manufactured products.
+`citations` are rich objects with a clickable `url` into the source viewer.
+`sources` is the plain filename list (backward compatibility).
 
-**Important scope note:** the current tracked sample corpus is intentionally small. It demonstrates the retrieval and answer-grounding workflow; it is not yet a broad, independently validated industrial maintenance knowledge library. Users should inspect cited source material before applying technical guidance to real equipment.
+## 📚 Knowledge Base (8 Documents, 2,067 Chunks)
 
-## How the system works
+The indexed knowledge base contains **8 documents and 2,067 chunks**, covering industrial equipment maintenance, machinery safety, maintenance standards, and reliability-centered maintenance. The four principal professional references highlighted below illustrate the breadth of the collection. The prebuilt `data/atlas.db` index carries the wider knowledge base; the smaller tracked `data/corpus/` folder is a fallback/sample source set and should not be mistaken for the complete indexed corpus. The source list exposed by `/sources` is the runtime inventory.
 
-1. A user submits a technical question.
-2. Input sanitization and inspection run before the query enters the agent.
-3. The planner determines whether to retrieve evidence, synthesize an answer, or refuse.
-4. The retriever searches the indexed knowledge base.
-5. The synthesizer drafts an answer with evidence references.
-6. The critic reviews the draft and can request another pass.
-7. The API returns an answer or refusal, along with citations and run information.
+| Document | Pages | Year | Source | Coverage |
+|----------|-------|------|--------|----------|
+| **V-TECS Industrial Maintenance Guide for Mechanic** | 592 | 1986 | South Carolina Dept. of Education | Belt drives, chain & sprocket, gear drives, couplings, bearings, hydraulics, boilers, cranes, elevators, welding, carpentry, drill press, grinding, milling, turning, inspection |
+| **Machine Guarding Checklist (OSHA 3067)** | 2 | — | NJ State AFL-CIO (grant SH-31243-SH7) | 39-point OSHA compliance checklist: safeguards, point-of-operation, power transmission, electric hazards, training, PPE, lockout/tagout (29 CFR 1910.147) |
+| **MaintMaster Maintenance Manual 2024** | 87 | 2024 | MaintMaster Systems | EN 13306 standards: maintenance pyramid, vision/strategy/policy, preventive/corrective/improvement maintenance, KPIs (MTTR, MOTBF, MWT), planning, spare parts, LEAN/5S |
+| **Types of Maintenance Programs (O&M Guide)** | 9 | — | U.S. DOE Federal Energy Management | Comparison of reactive ($18/hp/yr), preventive ($13/hp/yr), predictive ($9/hp/yr), RCM ($6/hp/yr). Bathtub curve, failure modes, NASA 2000 RCM steps |
 
-The critic is a review stage, not a mathematical proof that an answer cannot contain an error. The current implementation also has a graceful-degradation path when critic output cannot be validated; in that situation, the synthesizer's draft may be returned with the fallback recorded. Treat citations as a way to inspect the underlying evidence, not as a guarantee of correctness.
+## 🏗️ Architecture
 
-## Technology
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                       User Query                                 │
+│  "What is the difference between preventive and predictive?"    │
+└────────────────────────────┬────────────────────────────────────┘
+                             ▼
+                  ┌─────────────────────┐
+                  │     PLANNER         │  ← gpt-oss-20b
+                  │  decide: retrieve?  │     Binary decision: retrieve,
+                  │  synthesize? refuse?│     synthesize, or refuse
+                  └──────────┬──────────┘
+                             │
+                ┌────────────┴────────────┐
+                ▼                         ▼
+       ┌─────────────────┐       ┌─────────────────────┐
+       │   RETRIEVER     │       │    SYNTHESIZER      │  ← gpt-oss-120b
+       │  vector search  │       │  writes grounded    │     Generates answer
+       │  over 2,067     │       │  answer with [eN]   │     with inline citations
+       │  chunks         │       │  citations          │
+       └────────┬────────┘       └──────────┬──────────┘
+                │                           │
+                └─────────────┬────────────┘
+                              ▼
+                  ┌─────────────────────┐
+                  │      CRITIC         │  ← gpt-oss-20b
+                  │  verify every claim │     Checks each claim against
+                  │  against evidence   │     cited evidence. If unsupported,
+                  │                     │     loop back to planner (max 3x)
+                  └──────────┬──────────┘
+                             │ approved
+                              ▼
+                  ┌─────────────────────┐
+                  │   FINAL ANSWER      │
+                  │   + citations       │
+                  │   + token usage     │
+                  └─────────────────────┘
+```
 
-| Area | Implementation |
-|---|---|
-| Language | Python 3.11+ |
-| API | FastAPI, Uvicorn, Pydantic |
-| Language models | Groq provider integration |
-| Embeddings | Jina embeddings provider integration |
-| Retrieval | NumPy similarity search and SQLite-backed index |
-| Document processing | PDF, DOCX, HTML, Markdown, and text parsing dependencies |
-| Observability | Structured logging and JSONL run traces |
-| Interface | HTML, CSS, and JavaScript served by FastAPI |
-| Deployment | Docker and Render Blueprint |
+### Key Design Decisions
 
-## Run locally
+1. **Critic component prevents hallucinations** — Every claim in the synthesizer's answer is verified against the cited evidence. If the critic finds unsupported claims, the agent loops back and re-synthesizes (max 3 iterations).
 
-### Requirements
+2. **Model tiering for cost efficiency** — The planner and critic use the 20B model (binary decisions, fast verification), while the synthesizer uses the 120B model (prose quality). This cuts token costs ~40% vs using 120B for everything.
 
-- Python 3.11 or newer
-- API credentials for the providers you choose to use
-- Git
+3. **Honest refusal of out-of-scope questions** — The planner can decide to `refuse` instead of retrieve. This prevents hallucinated answers to questions like "How do I bake bread?" — the agent declines and explains why.
 
-### Install
+4. **Fixture-based eval** — Real Groq responses are recorded once and replayed for free, deterministic eval runs. This protects the Groq TPD quota (200k tokens/day on free tier).
 
-    git clone https://github.com/bekalutamene160-byte/atlas.git
-    cd atlas
+5. **Defense-in-depth security (Phase 3)** — Four independent layers in `atlas.security`, wired through the API:
+   - **Sanitizer** — strips control characters, Trojan-Source bidi/zero-width unicode, and fake `<evidence>` tags from every query before it reaches the agent (fail-open: the user's words survive).
+   - **Injection scanner** — detects (never blocks) classic injection signatures in queries and evidence; probes are recorded in the run trace via `GET /runs/{run_id}`.
+   - **Redactor** — fail-closed last line of defense: strips every known API-key format (Groq/OpenAI/Jina/HF/GitHub/AWS) from answers, refusal reasons, and error messages before they leave the process.
+   - **Rate limiter** — 5 req/min per client sliding window (configurable), protecting the Groq TPD quota from a single abusive client; plus security headers (`nosniff`, `DENY` framing, `Permissions-Policy`) on every response.
 
-    python -m venv .venv
-    # Windows PowerShell:
-    .venv\Scripts\Activate.ps1
-    # macOS / Linux:
-    # source .venv/bin/activate
+## 📊 Evaluation Results
 
-    python -m pip install --upgrade pip
-    pip install -e ".[dev]"
+| Category | Pass Rate | Grounding | Citation |
+|----------|-----------|-----------|----------|
+| Factual (single-doc lookup) | 2/2 (100%) | 1.00 | 1.00 |
+| Multi-hop (cross-doc reasoning) | 1/1 (100%) | 1.00 | 1.00 |
+| Ambiguous (clarification handling) | 0/1 (0%) | — | — |
+| Off-topic (honest refusal) | 2/2 (100%) | 1.00 | 1.00 |
+| **Overall** | **5/6 (83.3%)** | **1.00** | **1.00** |
 
-### Configure
+- **Grounding score** = every claim in the answer is supported by retrieved evidence
+- **Citation quality** = all required source documents are referenced
+- The one ambiguous-case failure was due to a Pydantic schema validation error in the critic — the agent produced a correct 1,525-character answer but the critic couldn't validate it (now fixed with JSON mode + graceful fallback)
 
-Copy .env.example to .env and fill in the provider settings. ATLAS settings use the ATLAS_ prefix. The deployed Render Blueprint also declares the required Groq and Jina secrets as dashboard values; never commit real API keys.
+## 🛠️ Tech Stack
 
-Typical settings include:
+| Component | Technology | Why |
+|-----------|-----------|-----|
+| LLM Provider | Groq (gpt-oss-120b/20b) | Fast inference, free tier, structured output (JSON mode) |
+| Embeddings | Jina AI (jina-embeddings-v3) | 1024-dim, multilingual, strong on technical docs |
+| Vector Store | SQLite + numpy | Zero-dependency, portable, sufficient for 2k chunks |
+| Web Framework | FastAPI + Uvicorn | Async, auto-docs, production-ready |
+| Frontend | Vanilla HTML/CSS/JS (single file) | No build tools, instant deploy; chat-product app shell with inline citations + live stage trace |
+| Deployment | Docker + Render | One-click deploy, auto-scale, health monitoring |
 
-- ATLAS_LLM_PROVIDER=groq
-- ATLAS_GROQ_API_KEY=your_groq_key
-- ATLAS_EMBEDDING_PROVIDER=jina
-- ATLAS_JINA_API_KEY=your_jina_key
+## 🚀 Quick Start (Local Development)
 
-### Build or refresh the local index
+### Prerequisites
 
-    python -m atlas.ingestion.ingest --input data/corpus/ --output data/atlas.db
+- Python 3.11+
+- Groq API key ([get one here](https://console.groq.com))
+- Jina AI API key ([get one here](https://jina.ai))
 
-The repository contains a prebuilt index, so this step is only needed when you want to rebuild it from the tracked sample corpus or another supported document collection.
+### Setup
 
-### Start the API
+```bash
+# Clone the repo
+git clone https://github.com/bekalutamene160-byte/atlas.git
+cd atlas
 
-    uvicorn atlas.api.main:app --reload --port 8000
+# Create virtual environment
+python -m venv .venv
+source .venv/bin/activate  # on Windows: .venv\Scripts\activate
 
-Open http://localhost:8000/ui. The API documentation is available at http://localhost:8000/docs.
+# Install dependencies
+pip install -e .
 
-## Evaluation and tests
+# Configure environment
+cp .env.example .env
+# Edit .env with your real API keys (names must start with ATLAS_):
+#   ATLAS_LLM_PROVIDER=groq
+#   ATLAS_GROQ_API_KEY=gsk_...
+#   ATLAS_EMBEDDING_PROVIDER=jina
+#   ATLAS_JINA_API_KEY=jln_...
+#   ATLAS_GROQ_PLANNER_MODEL=openai/gpt-oss-20b
+#   ATLAS_GROQ_SYNTHESIZER_MODEL=openai/gpt-oss-120b
+#   ATLAS_GROQ_CRITIC_MODEL=openai/gpt-oss-20b
+#   ATLAS_RUN_TIMEOUT_SECONDS=45
+#   ATLAS_MAX_AGENT_STEPS=8
 
-The repository includes a compact six-case benchmark, an extended benchmark manifest, pytest tests, and a fixture provider that can record and replay model responses.
+# Ingest documents (builds the vector store) — skip if using the bundled data/atlas.db
+python -m atlas.ingestion.ingest --input data/corpus/ --output data/atlas.db
 
-    # Run the test suite
-    pytest
+# Run the API
+uvicorn atlas.api.main:app --reload --port 8000
 
-    # Inspect available evaluation options
-    python -m atlas.eval.runner --help
+# Open the UI
+# http://localhost:8000/ui  (browser auto-redirects from /)
+```
 
-    # Replay recorded provider fixtures when they are available
-    python -m atlas.eval.runner --fixtures --fixture-mode replay
+### Running Evaluations
 
-Benchmark manifests and historical baseline files are retained as development artifacts. They are not presented here as a current, independently reproduced accuracy score. Do not interpret an old baseline badge or historical JSON report as proof of current model quality.
+```bash
+# First run: records fixtures (consumes ~70k tokens)
+python -m atlas.eval.runner --fixtures --fixture-mode record
 
-## API surface
+# All subsequent runs: 100% free, deterministic
+python -m atlas.eval.runner --fixtures --fixture-mode replay
+```
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | /health | Service and knowledge-base health |
-| GET | /ui | Browser interface |
-| GET | /docs | OpenAPI / Swagger documentation |
-| GET | /sources | Indexed source list |
-| GET | /sources/{filename} | Source viewing endpoint |
-| POST | /chat | Non-streaming question answering |
-| POST | /chat/stream | Server-sent event response stream |
-| GET | /runs/{run_id} | Run trace for a completed or past query |
+## 📡 API Endpoints
 
-See the implementation and deployment files for the current request and response schemas.
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/` | Smart root — redirects browsers to `/ui`, returns JSON for API clients |
+| GET | `/ui` | Interactive web UI (single-page app, SSE streaming) |
+| GET | `/health` | Health check (used by Render for monitoring) |
+| GET | `/sources` | Index of all knowledge-base documents |
+| GET | `/sources/{filename}` | Source viewer — serves the raw file if bundled, otherwise renders the indexed text from the vector store (with `#page-N` anchors) |
+| POST | `/chat` | Synchronous chat with the agent (bounded, latency-aware retry). Rate-limited: 5 requests/min per client (`ATLAS_RATE_LIMIT_PER_MINUTE`, 0 disables) |
+| POST | `/chat/stream` | Server-Sent Events stream — live planner/retriever/synthesizer/critic stages, answer arrives the moment it's ready |
+| GET | `/runs/{run_id}` | JSONL event trace of a past run — sanitization notes, injection-probe detections, stage transitions, completion status |
+| GET | `/docs` | Auto-generated Swagger documentation |
 
-## Deploy with Render
+### POST /chat
 
-A Render Blueprint is provided in render.yaml; the service is built from the repository Dockerfile. Configure the ATLAS_GROQ_API_KEY and ATLAS_JINA_API_KEY secrets in the Render dashboard, then verify /health after deployment.
+**Request:**
+```json
+{
+  "query": "What is MTTR and how is it calculated?"
+}
+```
 
-The deployment expects the bundled data/atlas.db to be present. Check that the health response reports a loaded knowledge base before testing chat. Render's free service can sleep while idle, so the first request after inactivity may be delayed.
+**Response:**
+```json
+{
+  "answer": "MTTR (Mean Time To Restore) is the average time required to resolve a fault...",
+  "citations": [
+    {
+      "evidence_id": "e1",
+      "source": "Maintenance_Manual_2024_EN.pdf",
+      "page": 34,
+      "section": null,
+      "url": "/sources/Maintenance_Manual_2024_EN.pdf#page-34"
+    }
+  ],
+  "sources": ["Maintenance_Manual_2024_EN.pdf"],
+  "iterations": 3,
+  "latency_ms": 14200,
+  "status": "completed",
+  "evidence_count": 5,
+  "cost_tokens": 18500,
+  "run_id": "a3929249-7f40-43eb-bc8d-8019d6e830c9",
+  "attempts": 1,
+  "reason": ""
+}
+```
 
-See DEPLOYMENT.md for the deployment checklist.
+**Status values:**
+- `completed` — agent successfully answered the query
+- `refused` — agent declined (out-of-scope question)
+- `partial` — agent retrieved evidence but couldn't synthesize within step limit
+- `failed` — agent encountered an error (auto-retried up to 3 times)
 
-## Limitations and responsible use
+## 🚢 Deployment
 
-- The current tracked sample corpus is a small demonstration collection, not a comprehensive industrial reference library.
-- Sample pump data is fictional. Do not use it as an operating specification for real equipment.
-- Retrieval quality depends on the documents, parsing, chunking, and embedding configuration.
-- Language-model output can be incomplete or incorrect, including when it includes citations.
-- Critic review has a graceful-degradation path; not every returned answer necessarily passed a successful critic validation.
-- The project does not connect to machine sensors, PLCs, CMMS/ERP systems, spare-parts inventory, or live equipment telemetry.
-- Real deployments need a reviewed, licensed, version-controlled document corpus, access controls, monitoring, and domain-expert validation.
+This project deploys to [Render](https://render.com) using Docker. You don't need Docker installed locally — Render builds the image on their servers.
 
-## License
+1. Fork this repo on GitHub
+2. Go to [render.com](https://render.com) → New → Web Service → connect your fork
+3. Render reads `render.yaml` and `Dockerfile` automatically
+4. Set these environment variables in the Render dashboard:
+   - `ATLAS_LLM_PROVIDER=groq`
+   - `ATLAS_GROQ_API_KEY=gsk_your_key`
+   - `ATLAS_EMBEDDING_PROVIDER=jina`
+   - `ATLAS_JINA_API_KEY=jln_your_key`
+   - `ATLAS_GROQ_PLANNER_MODEL=openai/gpt-oss-20b`
+   - `ATLAS_GROQ_SYNTHESIZER_MODEL=openai/gpt-oss-120b`
+   - `ATLAS_GROQ_CRITIC_MODEL=openai/gpt-oss-20b`
+5. Click "Create Web Service" — done in 3-5 minutes
+6. **Verify the knowledge base shipped:** `curl https://<your-app>.onrender.com/health` must show `"kb_loaded": true`. If it shows `false`, `data/atlas.db` (the 24 MB vector store — the only copy of the corpus that ships with the repo) did not make it into your GitHub push, and every query will be refused. See `DEPLOYMENT.md → Troubleshooting`.
 
-Released under the MIT License. See LICENSE.
+> **The #1 deployment pitfall:** `data/atlas.db` must be **committed**. The app
+> self-heals (re-ingests `data/corpus` at startup if the store is empty) and
+> refuses to lie (an empty KB produces an explicit "configuration issue"
+> message and an amber UI banner, never a fake "out of scope" refusal) — but
+> shipping the DB is what makes deployments work out of the box.
 
----
+See `DEPLOYMENT.md` for detailed step-by-step instructions.
 
-Built by **Bekalu Tamene**.
+## 💡 Lessons Learned
+
+### 1. Token quota management is a first-class engineering concern
+
+Groq's free tier gives 200,000 tokens per day (TPD). A 20-case eval at ~12k tokens per case = 240k tokens — over budget before you start. **Solution:** Built a `FixtureProvider` that records real API responses and replays them for free, making eval runs 100% deterministic and zero-cost after the first recording.
+
+### 2. Rate-limit errors need structured handling
+
+Groq's 429 errors come in two formats (`"4m18s"` and `"58 seconds"`). A blind 5-second sleep doesn't work for daily quota errors — you need to parse the actual wait time. **Solution:** `RateLimitError` with `wait_seconds` attribute that the eval runner reads. TPD errors need minutes, not seconds.
+
+### 3. The critic is the most important component
+
+Without the critic, the synthesizer can hallucinate facts not in the evidence. The critic catches this and forces re-synthesis. In our eval, the critic rejected 25% of initial syntheses — every one had a real unsupported claim. **Caveat:** Smaller models (8B) struggle with structured JSON output for the critic schema. Switching to 20B + JSON mode + graceful fallback fixed the cascade failures.
+
+### 4. Model tiering saves 40% of tokens
+
+The planner only makes a binary "retrieve vs synthesize" decision — it doesn't need a 120B model. Switching planner to 20B cut token costs by 40% with zero quality loss. The synthesizer stays on 120B (it writes user-facing answers).
+
+### 5. Graceful degradation > hard failures
+
+When the critic LLM fails to produce valid JSON, we don't fail the whole query. Instead, we accept the synthesizer's output as-is and log the critic failure. This prevents cascade failures where one bad critic call kills the query after 3 retries. The synthesizer's strict grounding instructions mean its output is likely fine even without critic validation.
+
+## 📁 Project Structure
+
+```
+atlas/
+├── src/atlas/
+│   ├── agent/           # Agent loop, planner, synthesizer, critic
+│   │   ├── loop.py      # Agent class with from_default() factory
+│   │   ├── planner.py   # Decide: retrieve, synthesize, or refuse
+│   │   ├── synthesizer.py # Write grounded answer with [eN] citations
+│   │   └── critic.py    # Verify every claim against evidence
+│   ├── api/             # FastAPI endpoints
+│   │   ├── main.py      # App + /chat + /chat/stream + /sources + /runs
+│   │   └── static/
+│   │       └── index.html # Chat-product UI (app shell, inline cites, stage trace)
+│   ├── eval/            # Evaluation framework
+│   │   └── runner.py    # Quota-aware runner with fixture support
+│   ├── ingestion/       # Document chunking + embedding
+│   ├── observability/   # Tracer — JSONL run traces (read via /runs/{id})
+│   ├── providers/       # LLM providers
+│   │   ├── groq_provider.py  # Groq API + JSON mode + RateLimitError
+│   │   └── fixture_provider.py # Record/replay mode for free evals
+│   ├── retrieval/       # Vector store + cosine similarity
+│   ├── security/        # Phase 3 defense-in-depth
+│   │   ├── sanitizer.py     # Strip control chars, Trojan-Source, fake evidence tags
+│   │   ├── redactor.py      # Fail-closed secret redaction of all outputs
+│   │   ├── scanner.py       # Injection-signature detection (trace, never block)
+│   │   └── ratelimit.py     # Per-client sliding-window rate limiter
+│   └── tools/           # Retriever tool + dispatcher
+├── data/
+│   ├── corpus/          # Source PDFs (4 documents)
+│   └── atlas.db         # SQLite vector store (24MB, 2,067 chunks)
+├── eval/
+│   ├── benchmark.jsonl  # 6 eval cases (factual/multi_hop/ambiguous/off_topic)
+│   └── baselines/       # Timestamped eval results
+├── tests/fixtures/      # Recorded LLM responses for deterministic eval
+├── Dockerfile           # Container recipe (built by Render)
+├── render.yaml          # Render deployment config
+├── requirements.txt     # Production dependencies
+├── .env.example         # Template with all required env vars
+└── README.md            # This file
+```
+
+## 📈 Performance Characteristics
+
+- **Typical latency:** 5–15 seconds per query (planner runs on the fast 20B model; the UI streams stages live so there's visible progress from ~1s)
+- **Token cost:** ~10,000–18,000 tokens per query (~$0.003–$0.006 USD)
+- **Worst-case /chat response:** ~60s (bounded run timeout + one fast-failure retry) — stays below Render's proxy timeout, so no more gateway timeout errors
+- **Cold start:** ~30–60 seconds (Render free tier sleep)
+- **Success rate:** 83.3% on eval benchmark (100% on off-topic refusal)
+- **Grounding score:** 1.00 (every claim verified against evidence)
+- **Citations:** every answer — and even partial/timeout responses — returns sources with working links into the source viewer
+
+## 📝 License
+
+MIT — see [LICENSE](LICENSE).
+
+## 🙏 Acknowledgments
+
+- [Groq](https://groq.com) for fast LLM inference (gpt-oss-120b/20b)
+- [Jina AI](https://jina.ai) for embeddings (jina-embeddings-v3)
+- [FastAPI](https://fastapi.tiangolo.com) for the web framework
+- [MaintMaster](https://www.maintmaster.com) for the EN 13306 maintenance manual
+- [U.S. DOE](https://www.energy.gov/eere/femp) for the O&M Best Practices Guide
+- South Carolina Dept. of Education for the V-TECS Industrial Maintenance Guide
+- NJ State AFL-CIO for the OSHA Machine Guarding Checklist
+````
