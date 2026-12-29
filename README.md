@@ -137,7 +137,7 @@ The indexed knowledge base contains **8 documents and 2,067 chunks**, covering i
    - **Redactor** — fail-closed last line of defense: strips every known API-key format (Groq/OpenAI/Jina/HF/GitHub/AWS) from answers, refusal reasons, and error messages before they leave the process.
    - **Rate limiter** — 5 req/min per client sliding window (configurable), protecting the Groq TPD quota from a single abusive client; plus security headers (`nosniff`, `DENY` framing, `Permissions-Policy`) on every response.
 
-## 📊 Evaluation Results
+## 📊 Evaluation Results (6-Case Benchmark Snapshot)
 
 | Category | Pass Rate | Grounding | Citation |
 |----------|-----------|-----------|----------|
@@ -149,6 +149,8 @@ The indexed knowledge base contains **8 documents and 2,067 chunks**, covering i
 
 - **Grounding score** = every claim in the answer is supported by retrieved evidence
 - **Citation quality** = all required source documents are referenced
+
+These figures describe the repository's six-case benchmark snapshot. They are not a broad accuracy guarantee across every document, query type, or real-world maintenance scenario.
 - The one ambiguous-case failure was due to a Pydantic schema validation error in the critic — the agent produced a correct 1,525-character answer but the critic couldn't validate it (now fixed with JSON mode + graceful fallback)
 
 ## 🛠️ Tech Stack
@@ -348,8 +350,8 @@ atlas/
 │   │   └── ratelimit.py     # Per-client sliding-window rate limiter
 │   └── tools/           # Retriever tool + dispatcher
 ├── data/
-│   ├── corpus/          # Source PDFs (4 documents)
-│   └── atlas.db         # SQLite vector store (24MB, 2,067 chunks)
+│   ├── corpus/          # Tracked fallback/sample text sources
+│   └── atlas.db         # SQLite vector index (8 documents, 2,067 chunks)
 ├── eval/
 │   ├── benchmark.jsonl  # 6 eval cases (factual/multi_hop/ambiguous/off_topic)
 │   └── baselines/       # Timestamped eval results
