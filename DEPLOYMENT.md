@@ -9,7 +9,7 @@ This guide walks you through deploying ATLAS to Render's free tier. No Docker in
 2. A [Render account](https://render.com) (free tier is fine)
 3. Your API keys ready:
    - `ATLAS_GROQ_API_KEY` from [console.groq.com](https://console.groq.com)
-   - `ATLAS_ATLAS_JINA_API_KEY` from [jina.ai](https://jina.ai)
+   - `ATLAS_JINA_API_KEY` from [jina.ai](https://jina.ai)
 
 ## Step-by-Step Deployment
 
@@ -65,8 +65,8 @@ In the Render dashboard, scroll to **Environment** and add:
 
 | Key | Value | Notes |
 |-----|-------|-------|
-| `GROQ_API_KEY` | `gsk_your_real_key` | Secret — never commit this |
-| `JINA_API_KEY` | `jln_your_real_key` | Secret — never commit this |
+| `ATLAS_GROQ_API_KEY` | `gsk_your_real_key` | Secret — never commit this |
+| `ATLAS_JINA_API_KEY` | `jln_your_real_key` | Secret — never commit this |
 
 Leave the other env vars as defaults from `render.yaml`.
 
@@ -189,7 +189,7 @@ Check the build logs in Render. Common causes:
 ### App starts but crashes immediately
 
 Check the runtime logs. Common causes:
-- Missing env var (`GROQ_API_KEY`, `JINA_API_KEY`)
+- Missing env var (`ATLAS_GROQ_API_KEY`, `ATLAS_JINA_API_KEY`)
 - Port mismatch (Render provides `$PORT`, your app must listen on it)
 
 ### Health check fails
